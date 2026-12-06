@@ -1,0 +1,52 @@
+# Secrets and local environment overrides
+.env
+.env.*
+!.env.example
+!.env.*.example
+/client_secret*.json
+/backend/client_secret*.json
+/frontend/client_secret*.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Frontend dependencies and generated output
+node_modules/
+.next/
+.next-dev/
+out/
+next-env.d.ts
+*.tsbuildinfo
+.npm-cache/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Python environments and generated output
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local experiment exports and database backups
+/backend/artifacts/
+*.joblib
+*.pkl
+*.dump
+*.sql.gz
+
+# Local packaging and presentation
+/ModelMind_AI.zip
+/ModelMind_Presentation.pptx
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+.idea/

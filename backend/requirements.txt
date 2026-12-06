@@ -1,0 +1,9 @@
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+python-multipart>=0.0.18,<1
+pandas>=2.2,<3
+scikit-learn>=1.5,<2
+psycopg[binary]>=3.2,<4
+python-dotenv>=1,<2
+reportlab>=4,<6
+psutil>=6,<8
