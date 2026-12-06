@@ -36,7 +36,7 @@ def evaluate(model, x, y, classification):
     return scores
 
 
-def run(frame, target, options):
+def run(frame, target, options, on_trial=None):
     x, y, profile = prepare(frame, target, options.task)
     classification = profile['task'] == 'classification'
     x_train, x_hold, y_train, y_hold = train_test_split(x, y, test_size=.30, random_state=42,
@@ -103,6 +103,8 @@ def run(frame, target, options):
         else:
             stale += 1
         trials.append(trial)
+        if on_trial is not None:
+            on_trial(trial)
         if family not in best_by_family or utility > best_by_family[family]['utility']:
             best_by_family[family] = trial
         if options.strategy == 'agent' and options.patience and len(trials) >= len(opening) and stale >= options.patience:

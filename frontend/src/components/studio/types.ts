@@ -56,6 +56,7 @@ export const VALID_STUDIO_SECTIONS = new Set<string>([
 
 export interface StudioSessionDataset {
   file?: File;
+  root?: string;
   profile?: Profile;
   parsed?: ParsedDataset;
   target: string;

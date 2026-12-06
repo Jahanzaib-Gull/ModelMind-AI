@@ -1,0 +1,52 @@
+.admin-console {background-image:radial-gradient(ellipse at 74% 0%,var(--bg-tint),transparent 55%),linear-gradient(var(--grid-line) 1px,transparent 1px),linear-gradient(90deg,var(--grid-line) 1px,transparent 1px);background-size:auto,48px 48px,48px 48px}
+.admin-console>header {position:sticky;top:0;z-index:10;background:var(--bg-glass);backdrop-filter:blur(18px)}
+.admin-mark {display:grid;place-items:center;padding:.5rem;border-radius:.7rem;background:linear-gradient(140deg,#4f46e5,#7c3aed);color:white}
+.admin-nav {align-self:start;padding:.5rem;border-radius:1rem}
+.admin-nav a {display:flex;gap:.65rem;align-items:center;transition:background .2s,color .2s}
+.admin-nav svg,.admin-metric svg,.admin-hero svg {color:var(--accent-cyan)}
+.admin-nav [aria-current] {box-shadow:inset 3px 0 var(--accent-indigo)}
+.admin-title {font-size:clamp(1.7rem,3vw,2.6rem);font-weight:700;letter-spacing:-.05em}
+.admin-hero {position:relative;isolation:isolate;display:flex;align-items:center;justify-content:space-between;border-radius:1.25rem;padding:clamp(1rem,3vw,2.3rem);overflow:hidden;background:radial-gradient(ellipse at right,var(--bg-tint),transparent 72%),var(--bg-glass)}
+.admin-hero h2 {font-size:clamp(1.5rem,3vw,2.9rem);letter-spacing:-.05em;font-weight:700;overflow-wrap:anywhere}
+.admin-hero p,.admin-hero p span {font-family:var(--font-mono);font-size:.8rem;color:var(--text-muted)}
+.admin-orbit {flex:none;position:relative;width:clamp(65px,14vw,150px);aspect-ratio:1;display:grid;place-items:center;color:var(--accent-cyan);border-radius:50%;background:radial-gradient(circle,var(--bg-tint),transparent 72%)}
+.admin-orbit i {position:absolute;inset:4%;border:1px dashed var(--border-strong);border-radius:50%}
+.admin-orbit i+i {inset:22%;border-style:solid}
+.admin-orbit i::after {content:"";position:absolute;top:12%;left:13%;width:7px;height:7px;border-radius:50%;background:var(--accent-cyan);box-shadow:0 0 12px var(--accent-cyan)}
+.admin-metric a {position:relative;display:grid;gap:.3rem;padding:1.15rem}
+.admin-metric strong {font:700 2rem var(--font-display);letter-spacing:-.06em}
+.admin-metric a>span:first-child {margin-bottom:.6rem}
+.admin-metric svg:last-child {color:var(--text-muted)}
+.admin-metric:focus-within {outline:2px solid var(--accent-cyan)}
+.admin-status {display:grid;grid-template-columns:minmax(5rem,8rem) 1fr 3rem 1rem;align-items:center;gap:.75rem;font-size:.9rem}
+.admin-track {background:var(--bg-elevated);height:.6rem;border-radius:1rem;overflow:hidden}
+.admin-track i {display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--accent-indigo),var(--accent-cyan))}
+.admin-status:is(:hover,:focus-visible) {color:var(--accent-cyan)}
+.admin-console tbody tr:hover,.admin-console summary:hover {background:var(--bg-tint)}
+.admin-console thead {color:var(--text-muted);font-size:.78rem}
+.admin-console input {background:var(--bg-canvas)}
+.admin-console details[open] summary {margin-bottom:.75rem}
+.admin-drawer {position:fixed;inset:0 0 0 auto;margin:0;width:min(28rem,100vw);height:100dvh;max-height:none;padding:0;background:var(--bg-surface);color:var(--text-primary);border-left:1px solid var(--border-strong);box-shadow:var(--shadow-elevated)}
+.admin-drawer article {min-height:100%;padding:1.5rem}
+.admin-drawer::backdrop {background:rgba(3,7,18,.6);backdrop-filter:blur(4px)}
+.admin-drawer dl div {padding:1rem 0;border-bottom:1px solid var(--border-subtle)}
+.admin-drawer dt {color:var(--text-muted);font-size:.8rem;text-transform:capitalize}
+.admin-drawer dd {font-family:var(--font-mono);margin-top:.35rem;overflow-wrap:anywhere}
+@media(min-width:768px){.admin-nav {position:sticky;top:5.7rem}}
+@media(prefers-reduced-motion:no-preference){
+ .admin-section,.admin-section article,.admin-console details[open]>pre {animation:admin-appear .28s ease-out}
+ .admin-orbit i {animation:admin-spin 28s linear infinite}.admin-orbit i+i {animation-direction:reverse}
+ .admin-metric {transition:transform .2s,border-color .2s}.admin-metric:hover {transform:translateY(-3px);border-color:var(--border-strong)}
+ .admin-track i {transform-origin:left;animation:admin-grow .55s ease-out}
+ .admin-drawer[open] {animation:admin-slide .22s ease-out}
+}
+@keyframes admin-spin {to{transform:rotate(1turn)}}
+@keyframes admin-grow {from{transform:scaleX(0)}}
+@keyframes admin-slide {from{transform:translateX(100%)}}
+@keyframes admin-appear {from{opacity:.3;transform:translateY(6px)}}
+.admin-plan-step {padding:.8rem 1rem;margin:.7rem 0;border-left:2px solid var(--accent-indigo);background:var(--bg-subtle);border-radius:.35rem}
+.admin-plan-step summary {cursor:pointer;font-family:var(--font-mono);font-size:.82rem}
+.admin-signin {background-color:var(--bg-canvas);background-image:radial-gradient(ellipse at 50% 38%,var(--bg-tint),transparent 55%),linear-gradient(var(--grid-line) 1px,transparent 1px),linear-gradient(90deg,var(--grid-line) 1px,transparent 1px);background-size:auto,48px 48px,48px 48px}
+.admin-signin form button {background:linear-gradient(105deg,#4338ca,#6d28d9);transition:filter .2s}
+.admin-signin form button:hover {filter:brightness(1.2)}
+@media(prefers-reduced-motion:no-preference){.admin-signin section {animation:admin-appear .4s ease-out}}

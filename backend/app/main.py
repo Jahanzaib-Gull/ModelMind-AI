@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from .api.routes import router
 from .api.accounts import router as accounts
+from .api.admin import router as admin
 from .core.database import initialize
 
 
@@ -22,6 +23,7 @@ app.add_middleware(CORSMiddleware, allow_origins=[os.getenv('WEB_ORIGIN', 'http:
                    allow_credentials=True, allow_methods=['GET', 'POST'], allow_headers=['*'])
 app.include_router(router)
 app.include_router(accounts)
+app.include_router(admin)
 
 
 @app.exception_handler(ValueError)

@@ -50,7 +50,6 @@ import {
   AgentInspectorView,
   DatasetsView,
   ExportsView,
-  HistoryView,
   LeaderboardView,
   ModelLibraryView,
   StudioAboutView,
@@ -63,6 +62,8 @@ import {
   type StudioSectionId,
   type StudioSessionDataset,
 } from "./types";
+
+import { ActivityHistory, DatasetCatalog } from "./DatabaseViews";
 
 const NAV_ICONS: Record<StudioSectionId, typeof LayoutDashboard> = {
   dashboard: LayoutDashboard,
@@ -200,7 +201,7 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const selectFile = (file?: File) => {
+  const selectFile = (file?: File, root?: string) => {
     if (!file) {
       setDataset({ target: "", task: "auto", uploadProgress: 0 });
       setError("");
@@ -212,7 +213,7 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
     }
     setError("");
     setDataset({
-      file,
+      file, root,
       target: "",
       task: "auto",
       uploadProgress: 0,
@@ -317,6 +318,7 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
         const body = new FormData();
         body.set("file", dataset.file!);
         body.set("target", dataset.target);
+        if (dataset.root) body.set("dataset_id", dataset.root);
         body.set("experiment_name", opts.experimentName.trim());
         body.set(
           "options",
@@ -668,7 +670,7 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
                   />
                 )}
 
-                {section === "datasets" && <DatasetsView {...sharedProps} />}
+                {section === "datasets" && <div className="space-y-6"><DatasetCatalog stage={selectFile}/><DatasetsView {...sharedProps} /></div>}
                 {section === "agent" && <AgentInspectorView {...sharedProps} />}
                 {section === "leaderboard" && <LeaderboardView {...sharedProps} />}
 
@@ -732,11 +734,12 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
                     </div>
                   ))}
 
-                {section === "history" && <HistoryView {...sharedProps} />}
+                {section === "history" && <ActivityHistory/>}
                 {section === "models" && <ModelLibraryView {...sharedProps} />}
                 {section === "exports" && <ExportsView {...sharedProps} />}
                 {section === "about" && <StudioAboutView />}
                 {section === "docs" && <StudioDocsView />}
+
                 {section === "settings" && (
                   <StudioSettingsView preferences={preferences} onUpdatePreferences={setPreferences} />
                 )}

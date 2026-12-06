@@ -50,6 +50,13 @@ def require_user(username=Depends(identity)):
     return username
 
 
+def require_studio_user(username=Depends(require_user)):
+    with connect() as db:
+        if is_admin(db, username):
+            raise HTTPException(403, 'Use the administrator dashboard with this account.')
+    return username
+
+
 def issue(db, username, response):
     token = secrets.token_urlsafe(32)
     db.execute("INSERT INTO sessions VALUES (%s,%s,now()+interval '1 day')", (digest(token), username))
@@ -98,7 +105,17 @@ def me(modelmind_session: str | None = Cookie(None)):
         with connect() as db:
             row = db.execute('SELECT display_name FROM users WHERE username=%s', (username,)).fetchone()
         display_name = row[0] if row and row[0] else "Google account"
-    return {'username': display_name, 'google_enabled': bool(google_settings())}
+        # Use the internal identity for authorization, including Google accounts.
+    admin = False
+    if username:
+        with connect() as db:
+            admin = is_admin(db, username)
+    return {'username': display_name, 'google_enabled': bool(google_settings()), 'is_admin': admin}
+
+
+def is_admin(db, username):
+    return db.execute("SELECT EXISTS(SELECT FROM user_roles WHERE username=%s AND role_name='admin')",
+                      (username,)).fetchone()[0]
 
 
 OAUTH_PATH = '/api/account/google'
@@ -113,12 +130,12 @@ def google_settings():
 
 
 @router.get('/google')
-def google_start():
+def google_start(portal: str = "studio"):
     config = google_settings()
     if not config:
         raise HTTPException(503, 'Google sign-in is not configured.')
     client_id, _, redirect_uri = config
-    state = secrets.token_urlsafe(32)
+    state = ('admin-' if portal == 'admin' else 'studio-') + secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
     params = urlencode({
@@ -140,7 +157,8 @@ def google_json(request):
 @router.get('/google/callback')
 def google_callback(code: str = '', state: str = '', modelmind_google_flow: str = Cookie('')):
     studio = os.getenv('WEB_ORIGIN', 'http://localhost:3000').rstrip('/') + '/studio'
-    failure = RedirectResponse(studio + '/login?auth=google-failed', status_code=303)
+    login_path = '/admin/login' if modelmind_google_flow.startswith('admin-') else '/studio/login'
+    failure = RedirectResponse(os.getenv('WEB_ORIGIN', 'http://localhost:3000').rstrip('/') + login_path + '?auth=google-failed', status_code=303)
     failure.delete_cookie(FLOW_COOKIE, path=OAUTH_PATH)
     config = google_settings()
     expected, _, verifier = modelmind_google_flow.partition('.')
@@ -173,6 +191,8 @@ def google_callback(code: str = '', state: str = '', modelmind_google_flow: str 
             'ON CONFLICT (username) DO UPDATE SET display_name=EXCLUDED.display_name',
             (username, salt, secrets.token_bytes(64), display_name),
         )
+        if is_admin(db, username):
+            response.headers["location"] = os.getenv("WEB_ORIGIN", "http://localhost:3000").rstrip("/") + "/admin"
         issue(db, username, response)
     return response
 

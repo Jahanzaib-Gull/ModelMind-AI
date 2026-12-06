@@ -172,8 +172,9 @@ export function ResultsExplorerView({
             {report.dataset_name && <p className="mt-1 break-all text-xs text-[var(--text-muted)]">{report.dataset_name}</p>}
             <h3 className="mt-2 text-lg font-semibold" title={best.model}>{modelName(best.model)}</h3>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Selected by validation performance and training time ({report.stop_reason ?? "Completed"}). Final estimator refitted on
-              train+validation splits [{report.splits.join(" / ")}] and evaluated on held-out test data.
+              Trial {best.trial} ranked first across {report.trials.length} configurations. Its validation {metricName(report.metric)} was {metricValue(report.metric,best.validation[report.metric])}.
+              With {Math.round(costWeight*100)}% weight on training time, its utility was {format(best.utility)}.
+              After refitting on {report.splits[0]+report.splits[1]} rows, its {metricName(report.metric)} on {report.splits[2]} held-out rows was {metricValue(report.metric,report.test[report.metric])}.
             </p>
           </div>
 
