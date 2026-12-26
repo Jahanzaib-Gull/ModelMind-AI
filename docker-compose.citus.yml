@@ -1,0 +1,207 @@
+# ModelMind AI — Distributed PostgreSQL (Citus) Cluster
+# Usage:
+#   Copy-Item .env.citus.example .env.citus
+#   docker compose -f docker-compose.citus.yml --env-file .env.citus up -d
+#
+# Architecture:
+#   Frontend -> FastAPI Backend -> citus_coordinator (port 5433) -> worker-1, worker-2
+#   ML Compute Worker runs separately (NOT inside Citus database worker containers).
+
+name: modelmind-citus
+
+services:
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api}
+    container_name: modelmind_frontend
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api}
+    depends_on:
+      backend:
+        condition: service_started
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks:
+      - citus_net
+
+  backend:
+    build:
+      context: ./backend
+    container_name: modelmind_backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      PGHOST: coordinator
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-modelmind}
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.citus}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+    depends_on:
+      coordinator:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - backend_artifacts:/app/artifacts
+    networks:
+      - citus_net
+
+  worker:
+    build:
+      context: ./backend
+    container_name: modelmind_worker
+    restart: unless-stopped
+    command: ["python", "worker.py"]
+    env_file:
+      - ./backend/.env
+    environment:
+      PGHOST: coordinator
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-modelmind}
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.citus}
+      BACKGROUND_WORKER_MODE: standalone
+    depends_on:
+      coordinator:
+        condition: service_healthy
+    volumes:
+      - backend_artifacts:/app/artifacts
+    networks:
+      - citus_net
+
+  coordinator:
+    image: citusdata/citus:12.1
+    container_name: modelmind_citus_coordinator
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.citus}
+      POSTGRES_DB: ${POSTGRES_DB:-modelmind}
+      POSTGRES_HOST_AUTH_METHOD: trust
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      # Mapped to 5433 on host to avoid conflicting with local Windows PostgreSQL on 5432.
+      - "127.0.0.1:${CITUS_PORT:-5433}:5432"
+    volumes:
+      - coordinator_data:/var/lib/postgresql/data
+      - ./citus:/citus-sql:ro
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=citus
+      - -c
+      - wal_level=logical
+      - -c
+      - max_connections=200
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-modelmind}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - citus_net
+
+  worker-1:
+    image: citusdata/citus:12.1
+    container_name: modelmind_citus_worker_1
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.citus}
+      POSTGRES_DB: ${POSTGRES_DB:-modelmind}
+      POSTGRES_HOST_AUTH_METHOD: trust
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - worker1_data:/var/lib/postgresql/data
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=citus
+      - -c
+      - wal_level=logical
+      - -c
+      - max_connections=200
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-modelmind}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - citus_net
+
+  worker-2:
+    image: citusdata/citus:12.1
+    container_name: modelmind_citus_worker_2
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.citus}
+      POSTGRES_DB: ${POSTGRES_DB:-modelmind}
+      POSTGRES_HOST_AUTH_METHOD: trust
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - worker2_data:/var/lib/postgresql/data
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=citus
+      - -c
+      - wal_level=logical
+      - -c
+      - max_connections=200
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-modelmind}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - citus_net
+
+  citus-init:
+    image: citusdata/citus:12.1
+    container_name: modelmind_citus_init
+    restart: "no"
+    depends_on:
+      coordinator:
+        condition: service_healthy
+      worker-1:
+        condition: service_healthy
+      worker-2:
+        condition: service_healthy
+    environment:
+      PGHOST: coordinator
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.citus}
+      PGDATABASE: ${POSTGRES_DB:-modelmind}
+    volumes:
+      - ./citus:/citus-sql:ro
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        set -e
+        echo "Initializing Citus coordinator and registering workers..."
+        psql -v ON_ERROR_STOP=1 -f /citus-sql/01_register_workers.sql
+        echo "Applying distributed & reference table schema..."
+        psql -v ON_ERROR_STOP=1 -f /citus-sql/02_citus_distribution.sql
+        echo "Running cluster verification..."
+        psql -v ON_ERROR_STOP=1 -f /citus-sql/03_verify_cluster.sql
+        echo "Citus initialization completed successfully."
+    networks:
+      - citus_net
+
+volumes:
+  coordinator_data:
+  worker1_data:
+  worker2_data:
+  backend_artifacts:
+
+networks:
+  citus_net:
+    driver: bridge

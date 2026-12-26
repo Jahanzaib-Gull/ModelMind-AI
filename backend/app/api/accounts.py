@@ -4,25 +4,42 @@ import hashlib
 import json
 from urllib.error import URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import Request as UrlRequest, urlopen
 import hmac
 import os
 import secrets
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from psycopg.errors import UniqueViolation
 
 from app.core.database import connect
+from app.core.logging_config import get_logger
+from app.core.rate_limit import login_limiter, register_limiter
 
 router = APIRouter(prefix='/api/account')
 COOKIE = 'modelmind_session'
+logger = get_logger('accounts')
 
 
 class Credentials(BaseModel):
     username: str = Field(min_length=3, max_length=64, pattern=r'^[A-Za-z0-9_.-]+$')
     password: str = Field(min_length=10, max_length=128)
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+
+
+class ProfileUpdate(BaseModel):
+    display_name: str = Field(min_length=1, max_length=100)
+
+
+def _client_key(request: Request, prefix: str, username: str = '') -> str:
+    ip = request.client.host if request.client else 'unknown'
+    return f'{prefix}:{ip}:{username.lower()}' if username else f'{prefix}:{ip}'
 
 
 def derived(password, salt):
@@ -66,26 +83,33 @@ def issue(db, username, response):
 
 
 @router.post('/register')
-def register(data: Credentials, response: Response):
+def register(data: Credentials, request: Request, response: Response):
+    register_limiter.check(_client_key(request, 'register'))
     username = data.username.lower()
     salt = secrets.token_bytes(16)
     try:
         with connect() as db:
             db.execute('INSERT INTO users (username,salt,hash) VALUES (%s,%s,%s)', (username, salt, derived(data.password, salt)))
-            return issue(db, username, response)
+            result = issue(db, username, response)
+            logger.info('User registered', extra={'extra_fields': {'username': username}})
+            return result
     except UniqueViolation as exc:
         raise HTTPException(409, 'Username already exists.') from exc
 
 
 @router.post('/login')
-def login(data: Credentials, response: Response):
+def login(data: Credentials, request: Request, response: Response):
+    username = data.username.lower()
+    login_limiter.check(_client_key(request, 'login', username))
     with connect() as db:
-        username = data.username.lower()
         row = db.execute('SELECT salt, hash FROM users WHERE username=%s', (username,)).fetchone()
         actual = derived(data.password, bytes(row[0]) if row else bytes(16))
         if not row or not hmac.compare_digest(actual, bytes(row[1])):
+            logger.warning('Failed login attempt', extra={'extra_fields': {'username': username}})
             raise HTTPException(401, 'Invalid credentials.')
-        return issue(db, username, response)
+        result = issue(db, username, response)
+        logger.info('User logged in', extra={'extra_fields': {'username': username}})
+        return result
 
 
 @router.post('/logout')
@@ -97,15 +121,57 @@ def logout(response: Response, modelmind_session: str | None = Cookie(None)):
     return {'username': None}
 
 
+@router.post('/password')
+def change_password(data: PasswordChange, username=Depends(require_user), modelmind_session: str | None = Cookie(None)):
+    if username.startswith('google:'):
+        raise HTTPException(400, 'Google-authenticated accounts manage passwords through Google.')
+    with connect() as db:
+        row = db.execute('SELECT salt, hash FROM users WHERE username=%s', (username,)).fetchone()
+        if not row or not hmac.compare_digest(derived(data.current_password, bytes(row[0])), bytes(row[1])):
+            raise HTTPException(401, 'Current password is incorrect.')
+        new_salt = secrets.token_bytes(16)
+        new_hash = derived(data.new_password, new_salt)
+        db.execute('UPDATE users SET salt=%s, hash=%s WHERE username=%s', (new_salt, new_hash, username))
+        # Revoke all other sessions for security.
+        if modelmind_session:
+            db.execute('DELETE FROM sessions WHERE username=%s AND token<>%s', (username, digest(modelmind_session)))
+        else:
+            db.execute('DELETE FROM sessions WHERE username=%s', (username,))
+    logger.info('Password updated', extra={'extra_fields': {'username': username}})
+    return {'status': 'updated'}
+
+
+@router.patch('/profile')
+def update_profile(data: ProfileUpdate, username=Depends(require_user)):
+    cleaned = data.display_name.strip()
+    if not cleaned:
+        raise HTTPException(422, 'Display name cannot be empty.')
+    with connect() as db:
+        db.execute('UPDATE users SET display_name=%s WHERE username=%s', (cleaned, username))
+    logger.info('Profile updated', extra={'extra_fields': {'username': username}})
+    return {'username': username, 'display_name': cleaned}
+
+
+@router.post('/sessions/revoke')
+def revoke_all_sessions(response: Response, username=Depends(require_user)):
+    with connect() as db:
+        deleted = db.execute('DELETE FROM sessions WHERE username=%s', (username,)).rowcount
+    response.delete_cookie(COOKIE, path='/api')
+    logger.info('Revoked all sessions', extra={'extra_fields': {'username': username, 'count': deleted}})
+    return {'revoked': deleted}
+
+
 @router.get('/me')
 def me(modelmind_session: str | None = Cookie(None)):
     username = identity(modelmind_session)
     display_name = username
-    if username and username.startswith("google:"):
+    if username:
         with connect() as db:
             row = db.execute('SELECT display_name FROM users WHERE username=%s', (username,)).fetchone()
-        display_name = row[0] if row and row[0] else "Google account"
-        # Use the internal identity for authorization, including Google accounts.
+            if row and row[0]:
+                display_name = row[0]
+            elif username.startswith('google:'):
+                display_name = 'Google account'
     admin = False
     if username:
         with connect() as db:
@@ -167,11 +233,11 @@ def google_callback(code: str = '', state: str = '', modelmind_google_flow: str 
         return failure
     client_id, client_secret, redirect_uri = config
     try:
-        tokens = google_json(Request('https://oauth2.googleapis.com/token', data=urlencode({
+        tokens = google_json(UrlRequest('https://oauth2.googleapis.com/token', data=urlencode({
             'code': code, 'client_id': client_id, 'client_secret': client_secret,
             'redirect_uri': redirect_uri, 'grant_type': 'authorization_code', 'code_verifier': verifier,
         }).encode(), headers={'Content-Type': 'application/x-www-form-urlencoded'}))
-        profile = google_json(Request('https://openidconnect.googleapis.com/v1/userinfo',
+        profile = google_json(UrlRequest('https://openidconnect.googleapis.com/v1/userinfo',
                                       headers={'Authorization': 'Bearer ' + tokens['access_token']}))
         subject = profile['sub']
         if not isinstance(subject, str) or not subject:
@@ -195,7 +261,3 @@ def google_callback(code: str = '', state: str = '', modelmind_google_flow: str 
             response.headers["location"] = os.getenv("WEB_ORIGIN", "http://localhost:3000").rstrip("/") + "/admin"
         issue(db, username, response)
     return response
-
-
-
-

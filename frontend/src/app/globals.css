@@ -1,5 +1,33 @@
 @import "tailwindcss";
 
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (max-width: 640px) {
+  button,
+  a,
+  input,
+  select {
+    min-height: 44px;
+  }
+
+  table {
+    min-width: 640px;
+  }
+
+  .recharts-responsive-container {
+    min-height: 220px;
+  }
+}
+
 @layer base {
   :root,
   :root[data-theme="dark"] {

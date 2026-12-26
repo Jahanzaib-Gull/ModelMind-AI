@@ -48,6 +48,7 @@ export function ResultsExplorerView({
   const [sortBy, setSortBy] = useState<"utility" | "seconds" | "trial">("utility");
   const [query, setQuery] = useState("");
   const [expandedTrial, setExpandedTrial] = useState<number | null>(report.trials[0]?.trial ?? null);
+  const [featureLimit, setFeatureLimit] = useState(10);
   const [selectedTrials, setSelectedTrials] = useState<number[]>(() =>
     report.trials.slice(0, 3).map((t) => t.trial)
   );
@@ -272,6 +273,7 @@ export function ResultsExplorerView({
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id as typeof tab)}
+                aria-pressed={tab === item.id}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all ${
                   tab === item.id
                     ? "bg-indigo-600 text-white shadow-sm"
@@ -385,6 +387,7 @@ export function ResultsExplorerView({
                     <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
                     <input
                       type="search"
+                      aria-label="Filter models"
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                       placeholder="Filter models..."
@@ -392,6 +395,7 @@ export function ResultsExplorerView({
                     />
                   </div>
                   <select
+                    aria-label="Sort trials"
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
                     className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs"
@@ -404,6 +408,11 @@ export function ResultsExplorerView({
               </div>
 
               <div className="space-y-2">
+                {ranked.length === 0 && (
+                  <div role="status" className="rounded-xl border border-dashed border-[var(--border-subtle)] p-8 text-center text-xs text-[var(--text-muted)]">
+                    No trials match "{query}".
+                  </div>
+                )}
                 {ranked.map((trial, idx) => {
                   const isExpanded = expandedTrial === trial.trial;
                   const isChecked = selectedTrials.includes(trial.trial);
@@ -687,16 +696,29 @@ export function ResultsExplorerView({
             className="grid gap-5 lg:grid-cols-2"
           >
             <div className="surface-card rounded-2xl p-6">
-              <h3 className="font-display text-lg font-bold text-[var(--text-primary)]">
-                Permutation Feature Importance
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-display text-lg font-bold text-[var(--text-primary)]">
+                  Permutation Feature Importance
+                </h3>
+                <select
+                  aria-label="Number of features to display"
+                  value={featureLimit}
+                  onChange={(event) => setFeatureLimit(Number(event.target.value))}
+                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
+                >
+                  <option value={5}>Top 5</option>
+                  <option value={10}>Top 10</option>
+                  <option value={20}>Top 20</option>
+                  <option value={50}>Top 50</option>
+                </select>
+              </div>
               <p className="mt-1 text-xs text-[var(--text-muted)]">
                 Mean validation score drop when each feature column is randomly shuffled.
               </p>
               <div className="mt-4 h-64 w-full">
                 {featureData.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={featureData} layout="vertical" margin={{ left: 20, right: 20 }}>
+                    <BarChart data={featureData.slice(0, featureLimit)} layout="vertical" margin={{ left: 20, right: 20 }}>
                       <XAxis type="number" tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
                       <YAxis
                         type="category"

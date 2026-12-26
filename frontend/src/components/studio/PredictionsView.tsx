@@ -25,12 +25,30 @@ export function PredictionsView({
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File>();
   const [parsed, setParsed] = useState<ParsedDataset>();
+  const [schemaError, setSchemaError] = useState("");
+  const requiredFeatures = useMemo(
+    () => [...(report.profile.numeric ?? []), ...(report.profile.categorical ?? [])],
+    [report.profile.numeric, report.profile.categorical]
+  );
 
   const pickFile = async (next?: File) => {
     if (!next) return;
+    if (!next.name.toLowerCase().endsWith(".csv")) {
+      setSchemaError("Choose a valid .csv file.");
+      return;
+    }
+    if (next.size > 25 * 1024 * 1024) {
+      setSchemaError("CSV must be 25 MiB or smaller.");
+      return;
+    }
     setFile(next);
+    setSchemaError("");
     const data = await analyzeCsvFile(next, 200).catch(() => undefined);
     setParsed(data);
+    if (data) {
+      const missing = requiredFeatures.filter((feature) => !data.headers.includes(feature));
+      setSchemaError(missing.length ? `Missing required feature(s): ${missing.join(", ")}` : "");
+    }
   };
 
   const loadSamplePredictionCsv = async () => {
@@ -44,6 +62,16 @@ export function PredictionsView({
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!file) return;
+    if (schemaError) return;
+    if (!parsed?.headers.length) {
+      setSchemaError("The selected CSV has no readable column headers.");
+      return;
+    }
+    const missing = requiredFeatures.filter((feature) => !parsed.headers.includes(feature));
+    if (missing.length) {
+      setSchemaError(`Missing required feature(s): ${missing.join(", ")}`);
+      return;
+    }
     void onPredictFile(report.id, file);
   };
 
@@ -58,8 +86,15 @@ export function PredictionsView({
   }, [predictions]);
 
   const downloadCsv = () => {
-    const lines = predictions.map((value) => `"${String(value).replaceAll('"', '""')}"`);
-    const url = URL.createObjectURL(new Blob([["prediction", ...lines].join("\n")], { type: "text/csv" }));
+    const headers = parsed ? [...parsed.headers, "prediction"] : ["prediction"];
+    const escape = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
+    const lines = predictions.map((value, index) => {
+      const source = parsed ? parsed.headers.map((header) => escape(parsed.rows[index]?.[header])) : [];
+      return [...source, escape(value)].join(",");
+    });
+    const url = URL.createObjectURL(
+      new Blob([[headers.map(escape).join(","), ...lines].join("\n")], { type: "text/csv;charset=utf-8" })
+    );
     const link = document.createElement("a");
     link.href = url;
     link.download = `predictions-${report.id.slice(0, 8)}.csv`;
@@ -113,6 +148,7 @@ export function PredictionsView({
             </button>
             <input
               hidden
+              aria-label="Prediction feature CSV"
               ref={inputRef}
               type="file"
               accept=".csv,text/csv"
@@ -121,13 +157,19 @@ export function PredictionsView({
 
             <button
               type="submit"
-              disabled={!file || !!pending}
+              disabled={!file || !!pending || !!schemaError}
               className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-500 px-5 py-3 text-xs font-semibold text-white shadow-md hover:brightness-110 disabled:opacity-50"
             >
               {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
               <span>{pending ? "Scoring rows..." : "Run Batch Predictions"}</span>
             </button>
           </div>
+
+          {schemaError && (
+            <div role="alert" className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+              {schemaError}
+            </div>
+          )}
 
           {/* Required schema pills */}
           <div className="flex flex-wrap items-center gap-1.5 text-xs">

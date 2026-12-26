@@ -11,6 +11,22 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
     const current = document.documentElement.dataset.theme === "light" ? "light" : "dark";
     setTheme(current);
     setMounted(true);
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const followSystem = () => {
+      let saved: string | null = null;
+      try {
+        saved = localStorage.getItem("modelmind-theme");
+      } catch {
+        saved = null;
+      }
+      if (!saved) {
+        const next = media.matches ? "dark" : "light";
+        document.documentElement.dataset.theme = next;
+        setTheme(next);
+      }
+    };
+    media.addEventListener("change", followSystem);
+    return () => media.removeEventListener("change", followSystem);
   }, []);
 
   const toggle = () => {

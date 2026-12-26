@@ -2,12 +2,20 @@ export const SESSION_EXPIRED = "modelmind:session-expired";
 export const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api";
 
 export async function request<T>(path: string, body?: FormData, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(
-    api + path,
-    body
-      ? { method: "POST", credentials: "include", body, signal }
-      : { credentials: "include", signal }
-  );
+  let response: Response;
+  try {
+    response = await fetch(
+      api + path,
+      body
+        ? { method: "POST", credentials: "include", body, signal }
+        : { credentials: "include", signal }
+    );
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error(`Could not reach ${api}. Check the API service and its WEB_ORIGIN setting.`);
+    }
+    throw error;
+  }
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
     if (response.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event(SESSION_EXPIRED));
@@ -81,8 +89,60 @@ export function uploadWithProgress<T>(
   });
 }
 
-export async function checkHealth(): Promise<{ status: string }> {
-  return request<{ status: string }>("/health");
+export async function checkHealth(): Promise<{ status: string; citus?: boolean }> {
+  return request<{ status: string; citus?: boolean }>("/health");
+}
+
+export async function deleteExperiment(id: string): Promise<{ deleted: string; removed_artifacts: string[] }> {
+  const response = await fetch(api + "/experiments/" + encodeURIComponent(id), {
+    method: "DELETE",
+    credentials: "include",
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event(SESSION_EXPIRED));
+    throw new Error(typeof payload?.detail === "string" ? payload.detail : "Failed to delete experiment.");
+  }
+  return payload as { deleted: string; removed_artifacts: string[] };
+}
+
+export async function deleteDataset(id: string): Promise<{ deleted: string }> {
+  const response = await fetch(api + "/datasets/" + encodeURIComponent(id), {
+    method: "DELETE",
+    credentials: "include",
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event(SESSION_EXPIRED));
+    throw new Error(typeof payload?.detail === "string" ? payload.detail : "Failed to delete dataset.");
+  }
+  return payload as { deleted: string };
+}
+
+export type JobStatus = {
+  id: string;
+  status: "pending" | "queued" | "running" | "completed" | "failed" | "cancelled";
+  progress_percent: number;
+  current_trial: number;
+  total_trials: number;
+  current_model?: string | null;
+  best_utility?: number | null;
+  failure_reason?: string | null;
+  worker_id?: string | null;
+  cancel_requested?: boolean;
+  trials?: Trial[];
+  report?: Report | null;
+};
+
+export async function getExperimentStatus(id: string, signal?: AbortSignal): Promise<JobStatus> {
+  return request<JobStatus>("/experiments/" + encodeURIComponent(id) + "/status", undefined, signal);
+}
+
+export async function cancelExperiment(id: string): Promise<{ id: string; status: string; cancel_requested: boolean }> {
+  return request<{ id: string; status: string; cancel_requested: boolean }>(
+    "/experiments/" + encodeURIComponent(id) + "/cancel",
+    new FormData()
+  );
 }
 
 export type Profile = {

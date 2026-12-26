@@ -170,6 +170,7 @@ export function DatasetUploadView({
             </button>
             <input
               hidden
+              aria-label="Dataset CSV file"
               ref={pickerRef}
               type="file"
               accept=".csv,text/csv"
@@ -384,6 +385,7 @@ export function DatasetUploadView({
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id as typeof activeTab)}
+                    aria-pressed={activeTab === tab.id}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                       activeTab === tab.id
                         ? "bg-indigo-600 text-white"

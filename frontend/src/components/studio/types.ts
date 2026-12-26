@@ -1,4 +1,5 @@
 import type { Profile, Recommendation, Report } from "../../lib/api";
+import type { JobStatus } from "../../lib/api";
 import type { ParsedDataset } from "../../lib/csv";
 
 export type StudioSectionId =
@@ -33,7 +34,6 @@ export const STUDIO_NAV_ITEMS: StudioNavItem[] = [
   { id: "new", label: "New Experiment", href: "/studio/new", group: "Workspace", shortcut: "G N" },
   { id: "upload", label: "Upload Dataset", href: "/studio/upload", group: "Workspace", shortcut: "G U" },
   { id: "datasets", label: "Datasets", href: "/studio/datasets", group: "Workspace" },
-  { id: "experiments", label: "Experiments", href: "/studio/experiments", group: "Workspace" },
   // Intelligence
   { id: "agent", label: "AI Agent", href: "/studio/agent", group: "Intelligence" },
   { id: "leaderboard", label: "Model Leaderboard", href: "/studio/leaderboard", group: "Intelligence" },
@@ -82,4 +82,6 @@ export interface StudioSharedProps {
   onNavigate: NavigateStudioFn;
   onSelectReport: (report: Report, dest?: StudioSectionId) => void;
   onLoadSample: (kind: "classification" | "regression") => Promise<void>;
+  activeJob?: JobStatus;
+  onCancelJob?: () => Promise<void>;
 }

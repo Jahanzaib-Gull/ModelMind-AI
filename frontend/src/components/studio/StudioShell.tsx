@@ -32,11 +32,14 @@ import {
 } from "lucide-react";
 import {
   api,
+  cancelExperiment,
+  getExperimentStatus,
   request,
   uploadWithProgress,
   type Profile,
   type Recommendation,
   type Report,
+  type JobStatus,
 } from "../../lib/api";
 import { analyzeCsvFile } from "../../lib/csv";
 import { Account } from "../account";
@@ -94,6 +97,7 @@ const GROUPS: ("Workspace" | "Intelligence" | "Management" | "Resources")[] = [
 function resolveSection(rawSection?: string): StudioSectionId {
   if (!rawSection) return "dashboard";
   if (rawSection === "explorer") return "results";
+  if (rawSection === "experiments") return "history";
   const match = STUDIO_NAV_ITEMS.find((item) => item.id === rawSection);
   return match ? match.id : "dashboard";
 }
@@ -119,6 +123,7 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
   const [comparison, setComparison] = useState<Report[]>([]);
   const [predictions, setPredictions] = useState<(string | number)[]>([]);
   const [pending, setPending] = useState("");
+  const [activeJob, setActiveJob] = useState<JobStatus>();
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState("");
 
@@ -150,7 +155,7 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
       await fn();
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
-        setError("Upload cancelled.");
+        setError(pending.includes("training") || pending.includes("search") ? "Training cancelled." : "Upload cancelled.");
       } else {
         setError(err instanceof Error ? err.message : "Request failed.");
       }
@@ -172,6 +177,47 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
   useEffect(() => {
     void loadHistory();
   }, []);
+
+  useEffect(() => {
+    if (!activeJob || ["completed", "failed", "cancelled"].includes(activeJob.status)) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const next = await getExperimentStatus(activeJob.id);
+        if (stopped) return;
+        setActiveJob(next);
+        setPending(
+          `${next.status === "queued" ? "Queued" : "Running"} ${next.current_model ?? "search"} · ${next.current_trial}/${next.total_trials} (${next.progress_percent}%)`
+        );
+        if (next.status === "completed" && next.report) {
+          setReport(next.report);
+          setPredictions([]);
+          setComparison((previous) =>
+            previous.length ? [...previous.filter((item) => item.id !== next.report?.id), next.report as Report] : previous
+          );
+          void loadHistory();
+          navigate("results", next.report.id);
+        } else if (next.status === "failed" || next.status === "cancelled") {
+          setError(next.failure_reason || (next.status === "cancelled" ? "Training cancelled." : "Training failed."));
+          setPending("");
+        }
+        if (!["completed", "failed", "cancelled"].includes(next.status)) {
+          timer = setTimeout(poll, 1500);
+        }
+      } catch (err) {
+        if (!stopped) {
+          setError(err instanceof Error ? err.message : "Could not refresh job status.");
+          setPending("");
+        }
+      }
+    };
+    timer = setTimeout(poll, 500);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [activeJob?.id, activeJob?.status]);
 
   useEffect(() => {
     if ((section !== "results" && section !== "predictions") || !runId || report?.id === runId) return;
@@ -209,6 +255,10 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
     }
     if (!file.name.toLowerCase().endsWith(".csv")) {
       setError("Choose a valid .csv file.");
+      return;
+    }
+    if (file.size > 25 * 1024 * 1024) {
+      setError("CSV must be 25 MiB or smaller.");
       return;
     }
     setError("");
@@ -333,17 +383,48 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
           })
         );
         setPending(`Running ${strategy} search (${completed.length + 1}/${strategies.length})`);
-        const result = await request<Report>("/experiments", body);
-        completed.push(result);
-        setReport(result);
+        const queued = await request<{ id: string }>("/experiments/jobs", body);
+        let status: JobStatus;
+        do {
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+          status = await getExperimentStatus(queued.id);
+          setActiveJob(status);
+          setPending(
+            `${strategy} ${status.status} · ${status.current_trial}/${status.total_trials} (${status.progress_percent}%)`
+          );
+        } while (!["completed", "failed", "cancelled"].includes(status.status));
+
+        if (status.status === "cancelled") {
+          throw new DOMException("Training cancelled.", "AbortError");
+        }
+        if (status.status === "failed") {
+          throw new Error(status.failure_reason || "Training failed.");
+        }
+        if (!status.report) throw new Error("Training completed without a result report.");
+        completed.push(status.report);
+        setReport(status.report);
         if (opts.compareAll) setComparison([...completed]);
       }
 
       setReport(completed[0]);
       setPredictions([]);
+      setActiveJob(undefined);
       void loadHistory();
       navigate("results", completed[0].id);
     });
+  };
+
+  const cancelActiveJob = async () => {
+    if (!activeJob) return;
+    try {
+      const result = await cancelExperiment(activeJob.id);
+      setActiveJob((current) =>
+        current ? { ...current, status: result.status as JobStatus["status"], cancel_requested: result.cancel_requested } : current
+      );
+      setPending(result.cancel_requested ? "Cancellation requested..." : "");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not cancel training.");
+    }
   };
 
   const runPredictions = async (reportId: string, file: File) => {
@@ -391,6 +472,8 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
     onNavigate: navigate,
     onSelectReport: selectReport,
     onLoadSample: loadSample,
+    activeJob,
+    onCancelJob: cancelActiveJob,
   };
 
   return (
@@ -480,6 +563,9 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Studio mobile navigation"
               className="fixed inset-0 z-50 flex bg-black/60 backdrop-blur-sm lg:hidden"
             >
               <motion.div
@@ -617,13 +703,31 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
                 </p>
               </div>
               {pending && (
-                <span
-                  role="status"
-                  className="inline-flex items-center gap-2 rounded-full border border-cyan-400/40 bg-cyan-500/10 px-3.5 py-1.5 font-mono text-xs text-cyan-300"
-                >
-                  <span className="h-2 w-2 animate-ping rounded-full bg-cyan-400" />
-                  {pending}
-                </span>
+                <div role="status" aria-live="polite" className="min-w-[240px] space-y-2">
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-cyan-400/40 bg-cyan-500/10 px-3.5 py-2 font-mono text-xs text-cyan-300">
+                    <span className="flex items-center gap-2">
+                      <span className="h-2 w-2 animate-ping rounded-full bg-cyan-400" />
+                      {pending}
+                    </span>
+                    {activeJob && ["pending", "queued", "running"].includes(activeJob.status) && (
+                      <button
+                        type="button"
+                        onClick={() => void cancelActiveJob()}
+                        className="rounded-md border border-rose-500/40 px-2 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-500/15"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                  {activeJob && (
+                    <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-elevated)]">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400 transition-all"
+                        style={{ width: `${activeJob.progress_percent}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
               )}
             </div>
 
@@ -763,6 +867,9 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -10, scale: 0.98 }}
                 onClick={(e) => e.stopPropagation()}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Command palette"
                 className="glass-panel w-full max-w-xl overflow-hidden rounded-2xl"
               >
                 <div className="flex items-center gap-3 border-b border-[var(--border-subtle)] px-4 py-3">
@@ -850,6 +957,9 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
             >
               <div
                 onClick={(e) => e.stopPropagation()}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Keyboard shortcuts"
                 className="glass-panel w-full max-w-md rounded-2xl p-6"
               >
                 <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">

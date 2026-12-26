@@ -1,13 +1,22 @@
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor, GradientBoostingClassifier, GradientBoostingRegressor
 from sklearn.impute import SimpleImputer
-from sklearn.linear_model import LogisticRegression, LinearRegression
+from sklearn.linear_model import LogisticRegression, LinearRegression, Ridge
 from sklearn.naive_bayes import GaussianNB
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder, PolynomialFeatures, StandardScaler
 from sklearn.svm import SVC, SVR
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
+
+
+class _CalibratedSVC:
+    """SVC wrapped in CalibratedClassifierCV so predict_proba is available
+    without the deprecated probability=True parameter (removed in sklearn 1.11)."""
+
+    def __new__(cls, C=1.0, **_):
+        return CalibratedClassifierCV(SVC(C=C), ensemble=False)
 
 
 def catalog(profile, rows):
@@ -27,10 +36,11 @@ def catalog(profile, rows):
         (GradientBoostingClassifier if classification else GradientBoostingRegressor,
          [{'n_estimators': n, 'max_depth': depth, 'random_state': 42} for n in [50, 100] for depth in [2, 3]]),
     ]
+    if not classification:
+        families.append((Ridge, [{'alpha': a} for a in [0.1, 1.0, 10.0, 100.0]]))
     if rows <= 3500:
-        families.append((SVC if classification else SVR,
-                         [{'C': c, **({'probability': True, 'random_state': 42} if classification else {})}
-                          for c in [1, .1, 10]]))
+        families.append((_CalibratedSVC if classification else SVR,
+                         [{'C': c} for c in [1, .1, 10]]))
     if classification:
         families.append((GaussianNB, [{'var_smoothing': value} for value in [1e-9, 1e-8, 1e-7]]))
     elif not profile['categorical'] and len(profile['numeric']) <= 10:
@@ -50,4 +60,3 @@ def build(profile, estimator, params):
     if estimator is PolynomialFeatures:
         return make_pipeline(columns, estimator(include_bias=False, **params), LinearRegression())
     return make_pipeline(columns, estimator(**params))
-

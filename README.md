@@ -56,7 +56,7 @@ The export contains a fitted pipeline, JSON report, CSV ranking and Python predi
 | backend/app/schemas.py | API input validation |
 | samples | Classification, regression and prediction demos |
 
-See PROJECT_REPORT.md for methodology and verification.
+See [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md) for the implementation overview and [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for verification status.
 
 ## Upgrade an existing installation
 
@@ -70,7 +70,7 @@ cd backend
 
 In a second terminal open frontend and run npm.cmd run dev. For a clean frontend installation run npm.cmd ci first. Keep the existing backend/.env and PostgreSQL database. The updated API installs the new schema at startup.
 
-See DATABASE.md for the ERD, roles and analytical queries. DEMO.md includes the comparison workflow and live integration checks. benchmarks.csv includes measured demo results.
+See [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) for the ERD and roles, [docs/DISTRIBUTION_AND_SHARDING.md](docs/DISTRIBUTION_AND_SHARDING.md) for Citus details, and [docs/LOCAL_SETUP_GUIDE.md](docs/LOCAL_SETUP_GUIDE.md) for setup instructions.
 
 ### Studio sign-in
 

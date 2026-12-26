@@ -9,10 +9,27 @@ import pandas as pd
 from sklearn.inspection import permutation_importance
 from sklearn.metrics import (accuracy_score, confusion_matrix, f1_score, mean_absolute_error,
                              mean_squared_error, precision_score, r2_score, recall_score, roc_auc_score)
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import KFold, StratifiedKFold, cross_val_score, train_test_split
 
 from .datasets import prepare
-from .models import build, catalog
+from .models import _CalibratedSVC, build, catalog
+
+
+class ExperimentCancelled(Exception):
+    """Raised cooperatively when a running experiment is cancelled by the user."""
+
+
+_CV_SCORING = {
+    'accuracy': 'accuracy',
+    'f1': 'f1_macro',
+    'precision': 'precision_macro',
+    'recall': 'recall_macro',
+    'roc_auc': 'roc_auc_ovr',
+    'rmse': 'neg_root_mean_squared_error',
+    'mae': 'neg_mean_absolute_error',
+    'mse': 'neg_mean_squared_error',
+    'r2': 'r2',
+}
 
 
 def evaluate(model, x, y, classification):
@@ -22,9 +39,12 @@ def evaluate(model, x, y, classification):
     if classification:
         labels = model.classes_
         probabilities = model.predict_proba(x)
-        auc = (roc_auc_score(y, probabilities[:, 1]) if len(labels) == 2 else
-               roc_auc_score(y, probabilities, labels=labels, multi_class='ovr'))
-        scores.update(accuracy=accuracy_score(y, predictions), roc_auc=auc,
+        try:
+            auc = (roc_auc_score(y, probabilities[:, 1]) if len(labels) == 2 else
+                   roc_auc_score(y, probabilities, labels=labels, multi_class='ovr'))
+        except ValueError:
+            auc = 0.0
+        scores.update(accuracy=accuracy_score(y, predictions), roc_auc=float(auc),
                       f1=f1_score(y, predictions, average='macro', zero_division=0),
                       precision=precision_score(y, predictions, average='macro', zero_division=0),
                       recall=recall_score(y, predictions, average='macro', zero_division=0),
@@ -36,7 +56,34 @@ def evaluate(model, x, y, classification):
     return scores
 
 
-def run(frame, target, options, on_trial=None):
+def _cv_mean(estimator_fn, x_train, y_train, metric, classification, cv_folds):
+    if not cv_folds or cv_folds < 2:
+        return None
+    n_splits = int(cv_folds)
+    if classification:
+        min_class = int(y_train.value_counts().min())
+        n_splits = min(n_splits, min_class)
+        if n_splits < 2:
+            return None
+        splitter = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
+        scoring = 'roc_auc' if metric == 'roc_auc' and y_train.nunique() == 2 else _CV_SCORING[metric]
+    else:
+        n_splits = min(n_splits, len(x_train))
+        if n_splits < 2:
+            return None
+        splitter = KFold(n_splits=n_splits, shuffle=True, random_state=42)
+        scoring = _CV_SCORING[metric]
+    raw = cross_val_score(estimator_fn(), x_train, y_train, cv=splitter, scoring=scoring, error_score=np.nan)
+    finite = raw[np.isfinite(raw)]
+    if finite.size == 0:
+        return None
+    mean_val = float(finite.mean())
+    if metric in {'rmse', 'mae', 'mse'}:
+        mean_val = -mean_val
+    return round(mean_val, 6)
+
+
+def run(frame, target, options, on_trial=None, should_cancel=None):
     x, y, profile = prepare(frame, target, options.task)
     classification = profile['task'] == 'classification'
     x_train, x_hold, y_train, y_hold = train_test_split(x, y, test_size=.30, random_state=42,
@@ -62,7 +109,10 @@ def run(frame, target, options, on_trial=None):
     best_utility = float('-inf')
     stop = 'Search space exhausted'
     std = max(float(y_train.std()), 1e-12) if not classification else 1
+    cv_folds = getattr(options, 'cv_folds', 0) or 0
     while pool and len(trials) < options.trials:
+        if should_cancel is not None and should_cancel():
+            raise ExperimentCancelled('Experiment cancelled by user.')
         if trials and perf_counter() - start >= options.seconds:
             stop = 'Time budget reached'
             break
@@ -90,12 +140,18 @@ def run(frame, target, options, on_trial=None):
         model.fit(x_train, y_train)
         elapsed = perf_counter() - tick
         scores = evaluate(model, x_val, y_val, classification)
-        score = scores[metric]
+        cv_score = None
+        if cv_folds >= 2:
+            cv_score = _cv_mean(lambda: build(profile, estimator, parameters), x_train, y_train, metric, classification, cv_folds)
+            if cv_score is not None:
+                scores['cv_' + metric] = cv_score
+        score = cv_score if cv_score is not None else scores[metric]
         scale = std**2 if metric == 'mse' else std
         performance = 1 / (1 + score/scale) if metric in {'mae', 'mse', 'rmse'} else max(0, score)
         utility = (1-options.cost_weight)*performance - options.cost_weight*elapsed/(1+elapsed)
         trial = {'trial': len(trials)+1, 'family': family, 'model': (
-            'PolynomialRegression' if estimator.__name__ == 'PolynomialFeatures' else estimator.__name__),
+            'PolynomialRegression' if estimator.__name__ == 'PolynomialFeatures' else
+            'SVC' if estimator is _CalibratedSVC else estimator.__name__),
             'parameters': parameters, 'validation': scores, 'seconds': elapsed, 'utility': utility, 'reason': reason}
         rss = max(rss, process.memory_info().rss)
         if utility > best_utility + 1e-6:
@@ -132,4 +188,3 @@ def run(frame, target, options, on_trial=None):
         'learned_parameters': {key: np.asarray(getattr(fitted, key)).tolist()
                                for key in ('coef_', 'intercept_') if hasattr(fitted, key)},
     }
-

@@ -17,7 +17,8 @@ const themeInitScript = `
 (function() {
   try {
     var saved = localStorage.getItem('modelmind-theme');
-    var theme = saved === 'light' || saved === 'dark' ? saved : 'dark';
+    var systemDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    var theme = saved === 'light' || saved === 'dark' ? saved : (systemDark ? 'dark' : 'light');
     document.documentElement.dataset.theme = theme;
   } catch (e) {
     document.documentElement.dataset.theme = 'dark';
