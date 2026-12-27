@@ -105,11 +105,15 @@ MIGRATIONS = [
 
 
 def split_sql_statements(source: str) -> list[str]:
-    """Split migration SQL while preserving PostgreSQL dollar-quoted function bodies."""
+    """Split migration SQL without treating quoted or commented semicolons as delimiters."""
     statements = []
     start = 0
     index = 0
     dollar_tag = None
+    quote = None
+    escape_string = False
+    line_comment = False
+    block_comment_depth = 0
     while index < len(source):
         if dollar_tag:
             end = source.find(dollar_tag, index)
@@ -117,6 +121,51 @@ def split_sql_statements(source: str) -> list[str]:
                 break
             index = end + len(dollar_tag)
             dollar_tag = None
+            continue
+        if line_comment:
+            if source[index] == '\n':
+                line_comment = False
+            index += 1
+            continue
+        if block_comment_depth:
+            if source[index:index + 2] == '/*':
+                block_comment_depth += 1
+                index += 2
+            elif source[index:index + 2] == '*/':
+                block_comment_depth -= 1
+                index += 2
+            else:
+                index += 1
+            continue
+        if quote:
+            if escape_string and source[index] == '\\':
+                index += 2
+            elif source[index] == quote:
+                if index + 1 < len(source) and source[index + 1] == quote:
+                    index += 2
+                else:
+                    quote = None
+                    index += 1
+            else:
+                index += 1
+            continue
+        if source[index:index + 2] == '--':
+            line_comment = True
+            index += 2
+            continue
+        if source[index:index + 2] == '/*':
+            block_comment_depth = 1
+            index += 2
+            continue
+        if source[index] in ("'", '"'):
+            quote = source[index]
+            if quote == "'":
+                previous = source[index - 1] if index else ''
+                before_previous = source[index - 2] if index > 1 else ''
+                escape_string = previous in ('e', 'E') and not (before_previous.isalnum() or before_previous in '_$')
+            else:
+                escape_string = False
+            index += 1
             continue
         if source[index:index + 2] == '$$':
             dollar_tag = '$$'
