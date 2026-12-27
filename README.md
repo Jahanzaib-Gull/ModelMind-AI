@@ -33,6 +33,12 @@ npm.cmd run dev
 
 Open http://localhost:3000 and http://localhost:8000/docs. The API health check is at http://localhost:8000/api/health. If PostgreSQL refuses the connection, verify that the Windows service is running and that the port and credentials match your .env. If Next.js chooses a different port, set WEB_ORIGIN to that exact URL and restart the API.
 
+## Deploy frontend and backend without a custom domain
+
+The frontend can run on Vercel while the FastAPI backend runs on Render, using the Vercel app URL for both browser and API requests. In Vercel, set `NEXT_PUBLIC_API_URL=/api` and `MODELMIND_API_ORIGIN` to the Render service origin (for example, `https://modelmind-api.onrender.com`). The Next.js rewrite proxies `/api/*` requests to FastAPI so session cookies remain same-site without a custom domain.
+
+In Render, set `WEB_ORIGIN` to the exact Vercel app origin (for example, `https://model-mind-ai-swart.vercel.app`) and `COOKIE_SECURE=true`. Redeploy both services after changing these settings. Keep database credentials in Render's environment settings, never in GitHub.
+
 ## Demo
 
 1. Upload samples/classification.csv, inspect it and select approved as target.
