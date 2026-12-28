@@ -119,6 +119,7 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
   // Studio Backend Data State
   const [history, setHistory] = useState<Report[]>([]);
   const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [historyError, setHistoryError] = useState("");
   const [report, setReport] = useState<Report>();
   const [comparison, setComparison] = useState<Report[]>([]);
   const [predictions, setPredictions] = useState<(string | number)[]>([]);
@@ -137,8 +138,42 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
     defaultBudget: "balanced",
     defaultCostWeight: 0.15,
   });
+  const preferencesLoaded = useRef(false);
 
   const uploadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("modelmind-studio-preferences");
+      if (saved) {
+        const parsed: Partial<StudioPreferences> = JSON.parse(saved);
+        const validBudget = parsed.defaultBudget === "quick" || parsed.defaultBudget === "balanced" || parsed.defaultBudget === "thorough";
+        const validWeight = typeof parsed.defaultCostWeight === "number" &&
+          Number.isFinite(parsed.defaultCostWeight) &&
+          parsed.defaultCostWeight >= 0 &&
+          parsed.defaultCostWeight <= 0.5;
+        if (validBudget && validWeight) {
+          setPreferences({
+            defaultBudget: parsed.defaultBudget as StudioPreferences["defaultBudget"],
+            defaultCostWeight: parsed.defaultCostWeight as number,
+          });
+        }
+      }
+    } catch (failure) {
+      console.warn("Could not restore Studio preferences.", failure);
+    } finally {
+      preferencesLoaded.current = true;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!preferencesLoaded.current) return;
+    try {
+      localStorage.setItem("modelmind-studio-preferences", JSON.stringify(preferences));
+    } catch (failure) {
+      console.warn("Could not save Studio preferences.", failure);
+    }
+  }, [preferences]);
 
   const navigate = (next: StudioSectionId, id?: string) => {
     setMobileMenuOpen(false);
@@ -168,8 +203,10 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
     try {
       const items = await request<Report[]>("/experiments");
       setHistory(items);
-      setHistoryLoaded(true);
-    } catch {
+      setHistoryError("");
+    } catch (failure) {
+      setHistoryError(failure instanceof Error ? failure.message : "Could not load experiment history.");
+    } finally {
       setHistoryLoaded(true);
     }
   };
@@ -272,7 +309,9 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
       .then((parsed) => {
         setDataset((prev) => (prev.file === file ? { ...prev, parsed } : prev));
       })
-      .catch(() => {});
+      .catch((failure: unknown) => {
+        setError(failure instanceof Error ? `Could not read this CSV: ${failure.message}` : "Could not read this CSV.");
+      });
   };
 
   const loadSample = async (kind: "classification" | "regression") => {
@@ -465,6 +504,7 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
   const sharedProps = {
     history,
     historyLoaded,
+    historyError,
     activeReport,
     comparison,
     pending,
@@ -472,9 +512,30 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
     onNavigate: navigate,
     onSelectReport: selectReport,
     onLoadSample: loadSample,
+    onRetryHistory: () => void loadHistory(),
     activeJob,
     onCancelJob: cancelActiveJob,
   };
+
+  const workflowActive = section === "results" && activeReport
+      ? 3
+      : pending.toLowerCase().includes("upload")
+        ? 0
+        : pending.toLowerCase().includes("analyz")
+          ? 1
+          : pending
+            ? 2
+            : dataset.suggestion
+              ? 2
+              : dataset.profile
+                ? 1
+                : 0;
+  const workflowSteps = [
+    { label: "Upload CSV", complete: Boolean(dataset.file), disabled: false, navigate: () => navigate("upload") },
+    { label: "Inspect & choose target", complete: Boolean(dataset.suggestion), disabled: !dataset.profile, navigate: () => navigate("new") },
+    { label: "Train models", complete: Boolean(activeReport), disabled: !dataset.suggestion, navigate: () => navigate("new") },
+    { label: "Review results", complete: Boolean(activeReport), disabled: !activeReport, navigate: () => navigate("results", activeReport?.id) },
+  ];
 
   return (
     <MotionConfig reducedMotion="user">
@@ -730,6 +791,43 @@ export function StudioShell({ username, onSignOut }: { username: string; onSignO
                 </div>
               )}
             </div>
+
+            {historyError && section !== "dashboard" && (
+              <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm text-[var(--text-secondary)]">
+                <span>Saved experiment history could not be loaded: {historyError}</span>
+                <button type="button" onClick={() => void loadHistory()} className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold hover:bg-[var(--bg-tint)]">
+                  Retry history
+                </button>
+              </div>
+            )}
+
+            {["dashboard", "upload", "new", "experiments", "results", "history"].includes(section) && (
+              <nav aria-label="Experiment workflow" className="mb-6 overflow-x-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                <ol className="flex min-w-max items-center gap-2 sm:min-w-0 sm:justify-between">
+                  {workflowSteps.map((step, index) => (
+                    <li key={step.label} className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={step.disabled}
+                        aria-current={workflowActive === index ? "step" : undefined}
+                        onClick={step.navigate}
+                        className={`inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                          workflowActive === index
+                            ? "bg-indigo-500/20 text-cyan-300"
+                            : step.complete
+                              ? "text-emerald-300 hover:bg-emerald-500/10"
+                              : "text-[var(--text-muted)] hover:bg-[var(--bg-tint)]"
+                        }`}
+                      >
+                        <span className="grid h-6 w-6 place-items-center rounded-full border border-current font-mono">{step.complete ? "✓" : index + 1}</span>
+                        {step.label}
+                      </button>
+                      {index < workflowSteps.length - 1 && <span aria-hidden="true" className="text-[var(--text-muted)]">→</span>}
+                    </li>
+                  ))}
+                </ol>
+              </nav>
+            )}
 
             {error && section !== "upload" && section !== "new" && section !== "experiments" && (
               <div

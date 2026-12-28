@@ -215,14 +215,24 @@ function Console() {
   const cache = useRef(new Map<string, Entry>());
   const [revision, refresh] = useState(0);
   const [state, setState] = useState({ path: "", loading: true, error: "" });
+  const [authError, setAuthError] = useState("");
   const [username, setUsername] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     const login = () => { cache.current.clear(); router.replace("/admin/login"); };
     window.addEventListener(SESSION_EXPIRED, login);
     request<{ username: string; is_admin: boolean }>("/account/me", undefined, controller.signal).then(a => {
-      if (a.is_admin) setUsername(a.username); else login();
-    }).catch(() => { });
+      if (a.is_admin) {
+        setAuthError("");
+        setUsername(a.username);
+      } else {
+        login();
+      }
+    }).catch(e => {
+      if (!controller.signal.aborted) {
+        setAuthError(e instanceof Error ? e.message : "Could not verify administrator access.");
+      }
+    });
     return () => { controller.abort(); window.removeEventListener(SESSION_EXPIRED, login); };
   }, [router]);
   useEffect(() => {
@@ -245,6 +255,7 @@ function Console() {
     <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4"><Link href="/admin" className="flex items-center gap-2 font-bold"><span className="admin-mark"><Boxes size={21} /></span>ModelMind Admin</Link><div className="flex items-center gap-3"><ThemeToggle compact /><Account username={username} disabled={false} onSignOut={() => { cache.current.clear(); router.replace("/admin/login"); }} /></div></header>
     <div className="mx-auto grid max-w-screen-2xl gap-5 p-4 md:grid-cols-[12rem_minmax(0,1fr)] md:p-6"><nav aria-label="Administration" className="admin-nav glass-panel flex gap-1 overflow-auto md:flex-col">{(Object.keys(labels) as Section[]).map(k => <Link key={k} href={href(k)} aria-current={section === k ? "page" : undefined} className={"whitespace-nowrap rounded-lg px-3 py-2 text-sm " + (section === k ? "bg-indigo-500/20 font-semibold" : "hover:bg-[var(--bg-tint)]")}>{(() => { const Icon = icons[k]; return <Icon size={17} />; })()}{labels[k]}</Link>)}</nav>
       <section key={section} className="admin-section min-w-0 space-y-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="admin-title font-display">{labels[section]}</h1>{entry && <p className={muted}>Updated {new Date(entry.time).toLocaleTimeString()}</p>}</div><button className={control + " flex items-center gap-2"} disabled={loading} onClick={() => refresh(n => n + 1)}><RefreshCw size={15} className={loading ? "motion-safe:animate-spin" : ""} />{loading ? "Updating…" : "Refresh"}</button></div>
+        {authError && <div role="alert" className={card + " flex flex-wrap items-center justify-between gap-3"}><span>Could not verify administrator access: {authError}</span><button className={control} onClick={() => window.location.reload()}>Retry connection</button></div>}
         {error && <p role="alert" className={card}>{entry ? "Showing the last successful update. " : ""}{error}</p>}{!entry && loading && <p role="status" className={card}>Loading {labels[section].toLowerCase()}…</p>}
         {data?.database && <Overview database={data.database} counts={data.counts || {}} citusInstalled={data.citus_installed} />}
         {section === "cluster" && data?.coordinator && <ClusterView data={data as ClusterPayload} />}

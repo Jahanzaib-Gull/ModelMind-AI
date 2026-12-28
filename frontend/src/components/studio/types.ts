@@ -75,6 +75,7 @@ export type NavigateStudioFn = (section: StudioSectionId, runId?: string) => voi
 export interface StudioSharedProps {
   history: Report[];
   historyLoaded: boolean;
+  historyError?: string;
   activeReport?: Report;
   comparison: Report[];
   pending: string;
@@ -82,6 +83,7 @@ export interface StudioSharedProps {
   onNavigate: NavigateStudioFn;
   onSelectReport: (report: Report, dest?: StudioSectionId) => void;
   onLoadSample: (kind: "classification" | "regression") => Promise<void>;
+  onRetryHistory?: () => void;
   activeJob?: JobStatus;
   onCancelJob?: () => Promise<void>;
 }

@@ -182,6 +182,12 @@ export function DatasetUploadView({
             />
           </div>
 
+          {dataset.file && (
+            <p className="mt-2 text-xs text-[var(--text-muted)]">
+              The CSV stays in this browser tab for privacy. Refreshing clears it, so reselect the file to continue.
+            </p>
+          )}
+
           {/* Real Upload Progress + Cancellation */}
           <AnimatePresence>
             {isUploading && (

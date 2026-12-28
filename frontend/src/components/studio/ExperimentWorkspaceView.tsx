@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { motion } from "motion/react";
 import {
   Line,
@@ -50,6 +50,8 @@ const PRESETS = {
   thorough: { trials: 30, seconds: 180, label: "Thorough (30 trials / 180s)" },
 } as const;
 
+const EXPERIMENT_DRAFT_KEY = "modelmind-experiment-draft";
+const SEARCH_STRATEGIES = ["agent", "grid", "random"] as const;
 const WORKFLOW_STAGES = ["Observe", "Reason", "Search", "Act", "Evaluate", "Adapt"];
 
 export function ExperimentWorkspaceView({
@@ -68,6 +70,57 @@ export function ExperimentWorkspaceView({
 }: ExperimentWorkspaceViewProps) {
   const [budget, setBudget] = useState<"quick" | "balanced" | "thorough">(preferences.defaultBudget);
   const [costWeight, setCostWeight] = useState<number>(preferences.defaultCostWeight);
+  const [experimentName, setExperimentName] = useState("");
+  const [strategy, setStrategy] = useState<(typeof SEARCH_STRATEGIES)[number]>("agent");
+  const [metric, setMetric] = useState("");
+  const [trials, setTrials] = useState<number>(PRESETS[preferences.defaultBudget].trials);
+  const [seconds, setSeconds] = useState<number>(PRESETS[preferences.defaultBudget].seconds);
+  const [patience, setPatience] = useState(0);
+  const [draftRestored, setDraftRestored] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(EXPERIMENT_DRAFT_KEY);
+      if (saved) {
+        const draft: unknown = JSON.parse(saved);
+        if (draft && typeof draft === "object") {
+          const value = draft as Record<string, unknown>;
+          if (typeof value.experimentName === "string" && value.experimentName.length <= 100) setExperimentName(value.experimentName);
+          if (typeof value.strategy === "string" && SEARCH_STRATEGIES.includes(value.strategy as (typeof SEARCH_STRATEGIES)[number])) {
+            setStrategy(value.strategy as (typeof SEARCH_STRATEGIES)[number]);
+          }
+          if (typeof value.metric === "string" && value.metric.length <= 64) setMetric(value.metric);
+          if (value.budget === "quick" || value.budget === "balanced" || value.budget === "thorough") setBudget(value.budget);
+          if (typeof value.trials === "number" && Number.isInteger(value.trials) && value.trials >= 1 && value.trials <= 40) setTrials(value.trials);
+          if (typeof value.seconds === "number" && Number.isInteger(value.seconds) && value.seconds >= 1 && value.seconds <= 300) setSeconds(value.seconds);
+          if (typeof value.patience === "number" && Number.isInteger(value.patience) && value.patience >= 0 && value.patience <= 40) setPatience(value.patience);
+          if (typeof value.costWeight === "number" && Number.isFinite(value.costWeight) && value.costWeight >= 0 && value.costWeight <= 1) setCostWeight(value.costWeight);
+        }
+      }
+    } catch (failure) {
+      console.warn("Could not restore the experiment draft.", failure);
+    } finally {
+      setDraftRestored(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!draftRestored) return;
+    try {
+      sessionStorage.setItem(EXPERIMENT_DRAFT_KEY, JSON.stringify({
+        experimentName,
+        strategy,
+        metric,
+        budget,
+        trials,
+        seconds,
+        patience,
+        costWeight,
+      }));
+    } catch (failure) {
+      console.warn("Could not save the experiment draft.", failure);
+    }
+  }, [budget, costWeight, draftRestored, experimentName, metric, patience, seconds, strategy, trials]);
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -237,7 +290,7 @@ export function ExperimentWorkspaceView({
               <form onSubmit={handleSubmit} className="mt-5 space-y-4 border-t border-[var(--border-subtle)] pt-4">
                 <label className="block text-xs">
                   <span className="mb-1 block">Experiment name (optional)</span>
-                  <input name="experiment_name" maxLength={100} disabled={isRunning} placeholder={dataset.file?.name} className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2"/>
+                  <input name="experiment_name" value={experimentName} onChange={(e) => setExperimentName(e.target.value)} maxLength={100} disabled={isRunning} placeholder={dataset.file?.name} className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2"/>
                 </label>
                 <div className="rounded-xl border border-cyan-400/30 bg-cyan-500/10 p-3 text-xs">
                   <div className="font-mono font-bold uppercase text-cyan-300">
@@ -257,7 +310,12 @@ export function ExperimentWorkspaceView({
                     <select
                       disabled={isRunning}
                       value={budget}
-                      onChange={(e) => setBudget(e.target.value as keyof typeof PRESETS)}
+                      onChange={(e) => {
+                        const next = e.target.value as keyof typeof PRESETS;
+                        setBudget(next);
+                        setTrials(PRESETS[next].trials);
+                        setSeconds(PRESETS[next].seconds);
+                      }}
                       className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs"
                     >
                       {Object.entries(PRESETS).map(([k, v]) => (
@@ -273,7 +331,8 @@ export function ExperimentWorkspaceView({
                     <select
                       name="strategy"
                       disabled={isRunning}
-                      defaultValue="agent"
+                      value={strategy}
+                      onChange={(e) => setStrategy(e.target.value as (typeof SEARCH_STRATEGIES)[number])}
                       className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs"
                     >
                       <option value="agent">ModelMind Agent</option>
@@ -290,7 +349,8 @@ export function ExperimentWorkspaceView({
                       key={dataset.suggestion.metric}
                       name="metric"
                       disabled={isRunning}
-                      defaultValue={dataset.suggestion.metric}
+                      value={dataset.suggestion.metrics.includes(metric) ? metric : dataset.suggestion.metric}
+                      onChange={(e) => setMetric(e.target.value)}
                       className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs"
                     >
                       {dataset.suggestion.metrics.map((m) => (
@@ -309,7 +369,8 @@ export function ExperimentWorkspaceView({
                       type="number"
                       min={1}
                       max={40}
-                      defaultValue={PRESETS[budget].trials}
+                      value={trials}
+                      onChange={(e) => setTrials(Number(e.target.value))}
                       required
                       className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs"
                     />
@@ -323,7 +384,8 @@ export function ExperimentWorkspaceView({
                       type="number"
                       min={1}
                       max={300}
-                      defaultValue={PRESETS[budget].seconds}
+                      value={seconds}
+                      onChange={(e) => setSeconds(Number(e.target.value))}
                       required
                       className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs"
                     />
@@ -338,7 +400,8 @@ export function ExperimentWorkspaceView({
                       type="number"
                       min={0}
                       max={40}
-                      defaultValue={0}
+                      value={patience}
+                      onChange={(e) => setPatience(Number(e.target.value))}
                       required
                       className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs"
                     />

@@ -38,11 +38,13 @@ const TASK_COLORS = ["#6366f1", "#22d3ee"];
 export function StudioDashboard({
   history,
   historyLoaded,
+  historyError,
   dataset,
   pending,
   onNavigate,
   onSelectReport,
   onLoadSample,
+  onRetryHistory,
 }: StudioSharedProps) {
   const [taskFilter, setTaskFilter] = useState<"all" | "classification" | "regression">("all");
 
@@ -106,7 +108,7 @@ export function StudioDashboard({
             suffix: "",
             icon: FlaskConical,
             accent: "text-indigo-400 bg-indigo-500/15",
-            hint: historyLoaded ? "Live workspace runs" : "Syncing workspace...",
+            hint: historyError ? "History unavailable" : historyLoaded ? "Live workspace runs" : "Syncing workspace...",
           },
           {
             label: "Trials Evaluated",
@@ -115,7 +117,7 @@ export function StudioDashboard({
             suffix: "",
             icon: Cpu,
             accent: "text-cyan-400 bg-cyan-500/15",
-            hint: "Across all search runs",
+            hint: historyError ? "History unavailable" : "Across all search runs",
           },
           {
             label: "Peak Validation Utility",
@@ -124,7 +126,7 @@ export function StudioDashboard({
             suffix: "",
             icon: Trophy,
             accent: "text-emerald-400 bg-emerald-500/15",
-            hint: stats.totalRuns > 0 ? "Best recorded utility" : "No runs recorded yet",
+            hint: historyError ? "History unavailable" : stats.totalRuns > 0 ? "Best recorded utility" : "No runs recorded yet",
           },
           {
             label: "Distinct Estimators",
@@ -133,7 +135,7 @@ export function StudioDashboard({
             suffix: "",
             icon: Layers,
             accent: "text-violet-400 bg-violet-500/15",
-            hint: "Trained model classes",
+            hint: historyError ? "History unavailable" : "Trained model classes",
           },
         ].map((card, idx) => {
           const Icon = card.icon;
@@ -149,7 +151,7 @@ export function StudioDashboard({
                   <div>
                     <div className="text-xs font-medium text-[var(--text-muted)]">{card.label}</div>
                     <div className="mt-2 font-display text-3xl font-bold text-[var(--text-primary)]">
-                      {historyLoaded ? (
+                      {historyLoaded && !historyError ? (
                         <AnimatedCounter
                           value={card.value}
                           decimals={card.decimals}
@@ -285,7 +287,19 @@ export function StudioDashboard({
       </div>
 
       {/* Main Content: Either Honest Empty State OR Live Data Charts & Activity */}
-      {historyLoaded && history.length === 0 ? (
+      {historyError ? (
+        <div role="alert" className="surface-card flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-rose-500/35 p-5">
+          <div>
+            <h3 className="font-display font-bold text-[var(--text-primary)]">Experiment history is unavailable</h3>
+            <p className="mt-1 text-sm text-[var(--text-muted)]">{historyError}</p>
+          </div>
+          {onRetryHistory && (
+            <button type="button" onClick={onRetryHistory} className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-sm font-semibold hover:bg-[var(--bg-tint)]">
+              Retry history
+            </button>
+          )}
+        </div>
+      ) : historyLoaded && history.length === 0 ? (
         <div className="surface-card flex flex-col items-center justify-center rounded-3xl border-dashed p-12 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-400">
             <Sparkles className="h-7 w-7" />
@@ -314,6 +328,10 @@ export function StudioDashboard({
               <span>Load Sample & Configure</span>
             </button>
           </div>
+        </div>
+      ) : !historyLoaded ? (
+        <div role="status" aria-live="polite" className="surface-card rounded-2xl p-8 text-center text-sm text-[var(--text-muted)]">
+          Loading workspace history…
         </div>
       ) : (
         <>

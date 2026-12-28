@@ -63,6 +63,7 @@ The export contains a fitted pipeline, JSON report, CSV ranking and Python predi
 | samples | Classification, regression and prediction demos |
 
 See [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md) for the implementation overview and [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for verification status.
+For an ADBMS-focused deep dive into the database topology, Citus sharding, query routing, security, and operations, see [docs/ADBMS_INFRASTRUCTURE.md](docs/ADBMS_INFRASTRUCTURE.md).
 
 ## Upgrade an existing installation
 
