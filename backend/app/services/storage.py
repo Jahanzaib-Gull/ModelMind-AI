@@ -1,9 +1,8 @@
-"""Artifact and dataset storage abstraction supporting local filesystem and future S3."""
+"""Artifact and dataset storage abstraction backed by the local filesystem."""
 from abc import ABC, abstractmethod
 from hashlib import sha256
 import os
 from pathlib import Path
-from tempfile import gettempdir
 from uuid import UUID
 
 BASE_ARTIFACTS_DIR = Path(os.getenv('ARTIFACTS_DIR', str(Path(__file__).resolve().parents[2] / 'artifacts'))).resolve()
@@ -86,89 +85,7 @@ class LocalStorageBackend(StorageBackend):
         ]
 
 
-class S3StorageBackend(StorageBackend):
-    """S3/MinIO-compatible object storage backend."""
-
-    def __init__(self, bucket: str, prefix: str = 'modelmind'):
-        self.bucket = bucket
-        self.prefix = prefix.strip('/')
-        self.cache_dir = (Path(gettempdir()) / 'modelmind-artifacts').resolve()
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
-        if not bucket:
-            raise ValueError('AWS_S3_BUCKET is required when STORAGE_BACKEND=s3.')
-        try:
-            import boto3
-        except ImportError as exc:
-            raise RuntimeError('boto3 is required for S3 storage.') from exc
-        self.client = boto3.client(
-            's3',
-            endpoint_url=os.getenv('AWS_S3_ENDPOINT') or None,
-            region_name=os.getenv('AWS_REGION') or os.getenv('AWS_DEFAULT_REGION') or None,
-        )
-
-    def _key(self, category: str, name: str) -> str:
-        allowed = {'models', 'datasets', 'exports'}
-        if category not in allowed:
-            raise ValueError(f'Unsupported storage category: {category}')
-        return f"{self.prefix}/{category}/{_safe_filename(name)}"
-
-    def save_bytes(self, category: str, name: str, data: bytes) -> tuple[str, int, str]:
-        key = self._key(category, name)
-        self.client.put_object(Bucket=self.bucket, Key=key, Body=data)
-        digest = sha256(data).hexdigest()
-        return key, len(data), digest
-
-    def resolve_path(self, category: str, name: str) -> Path:
-        key = self._key(category, name)
-        category_dir = self.cache_dir / category
-        category_dir.mkdir(parents=True, exist_ok=True)
-        candidate = (category_dir / _safe_filename(name)).resolve()
-        if candidate.parent != category_dir.resolve():
-            raise ValueError('Path traversal detected in artifact path.')
-        self.client.download_file(self.bucket, key, str(candidate))
-        return candidate
-
-    def exists(self, category: str, name: str) -> bool:
-        key = self._key(category, name)
-        try:
-            self.client.head_object(Bucket=self.bucket, Key=key)
-            return True
-        except Exception as exc:
-            error_code = str(getattr(exc, 'response', {}).get('Error', {}).get('Code', ''))
-            if error_code in {'404', 'NoSuchKey', 'NotFound'}:
-                return False
-            raise
-
-    def delete(self, category: str, name: str) -> bool:
-        key = self._key(category, name)
-        if not self.exists(category, name):
-            return False
-        self.client.delete_object(Bucket=self.bucket, Key=key)
-        cached = self.cache_dir / category / _safe_filename(name)
-        cached.unlink(missing_ok=True)
-        return True
-
-    def list_keys(self, category: str) -> list[str]:
-        allowed = {'models', 'datasets', 'exports'}
-        if category not in allowed:
-            raise ValueError(f'Unsupported storage category: {category}')
-        prefix = f'{self.prefix}/{category}/'
-        keys: list[str] = []
-        paginator = self.client.get_paginator('list_objects_v2')
-        for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
-            for item in page.get('Contents', []):
-                key = item.get('Key', '')
-                if key.startswith(prefix):
-                    keys.append(key[len(prefix):])
-        return keys
-
-
 def get_storage() -> StorageBackend:
-    backend = os.getenv('STORAGE_BACKEND', 'local').lower()
-    if backend == 's3':
-        bucket = os.getenv('AWS_S3_BUCKET', '')
-        prefix = os.getenv('AWS_S3_PREFIX', 'modelmind')
-        return S3StorageBackend(bucket, prefix)
     return LocalStorageBackend()
 
 

@@ -30,8 +30,8 @@ ModelMind AI/
 │   │       ├── search.py     AI agent, grid, and random search strategies
 │   │       ├── jobs.py       Background ML compute job queue
 │   │       ├── reporting.py  PDF and ZIP export generation
-│   │       └── storage.py    Local filesystem / S3-compatible storage
-│   ├── tests/                pytest suite (15 tests, all passing)
+│   │       └── storage.py    Local filesystem artifact storage
+│   ├── tests/                pytest suite
 │   ├── benchmark_db.py       Repeatable ADBMS benchmarking tool
 │   ├── verify.py             Live end-to-end integration checker
 │   └── requirements.txt

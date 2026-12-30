@@ -118,7 +118,6 @@ They are also served by the frontend at `/samples/classification.csv` etc.
 | `PG_POOL_MAX_SIZE` | 10 | Maximum pool connections |
 | `LOG_LEVEL` | INFO | Logging level |
 | `ARTIFACTS_DIR` | `backend/artifacts` | Artifact storage root |
-| `STORAGE_BACKEND` | local | `local` or `s3` |
 | `COOKIE_SECURE` | (empty) | Set to `true` in HTTPS production |
 | `BACKGROUND_WORKER_MODE` | embedded | `embedded` runs daemon threads; `standalone` disables backend spawning |
 | `GOOGLE_CLIENT_ID` | (optional) | Google OAuth app client ID |

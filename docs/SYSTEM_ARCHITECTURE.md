@@ -10,7 +10,7 @@ flowchart TD
         API["HTTP API\nroutes.py · accounts.py · admin.py"]
         Pool["psycopg-pool\nConnection Pool"]
         MLWorker["Embedded or Standalone ML Worker\njobs.py · worker.py · search.py · models.py"]
-        Storage["Artifact Storage\nstorage.py\n(local FS / S3 abstraction)"]
+        Storage["Artifact Storage\nstorage.py\n(local filesystem)"]
     end
 
     subgraph Database["PostgreSQL / Citus Cluster"]

@@ -44,7 +44,7 @@ flowchart LR
         Coord --> Worker2
     end
 
-    ObjectStorage["Artifact storage\nlocal volume or S3-compatible"]
+    ObjectStorage["Artifact storage\nlocal Docker volume"]
 
     Browser --> Frontend
     Frontend -->|"HTTPS / same-origin API proxy"| API
@@ -65,7 +65,7 @@ flowchart LR
 | PostgreSQL connection pool | Reuses API/worker database connections through psycopg |
 | Citus coordinator | PostgreSQL endpoint for the application; stores distribution metadata and plans/routes distributed queries |
 | Citus workers | Store and execute operations against assigned shard placements |
-| Artifact storage | Stores uploaded datasets and model/export files; local storage or S3-compatible storage is supported |
+| Artifact storage | Stores uploaded datasets and model/export files on the backend's mounted local volume |
 
 The ML compute worker is an application process, not a Citus database worker. Citus workers store database shards; they do not train scikit-learn models.
 
@@ -355,7 +355,7 @@ The coordinator dump contains application/catalog metadata, but a Citus backup m
 
 1. Pause or quiesce writes/jobs.
 2. Back up the coordinator database and each worker's shard database.
-3. Back up artifacts separately (or ensure S3 versioning/backups are configured).
+3. Back up the backend artifact volume separately from the database.
 4. Record Citus version, image tags, migration state, and Compose configuration without secrets.
 5. Periodically restore into a test cluster and run the health, table-distribution, and application smoke checks.
 
@@ -370,7 +370,7 @@ Never assume a database-only backup contains uploaded CSVs and model binaries.
 | Citus worker unavailable | Queries touching shards placed on that worker can fail | Restore worker/container and verify shard placements |
 | Coordinator unavailable | Application cannot route queries or connect | Restore coordinator from persistent volume/backup |
 | Docker host/VM unavailable | All colocated containers become unavailable | Restore host, volumes, and external backups |
-| Artifact volume lost | Model/CSV files may be missing even if DB rows remain | Restore volume or S3 objects and verify checksums |
+| Artifact volume lost | Model/CSV files may be missing even if DB rows remain | Restore the artifact volume and verify checksums |
 
 Citus Community Edition in this setup does not provide automatic worker failover. Multiple containers on one host are not host-level redundancy.
 

@@ -12,7 +12,21 @@ from fastapi.testclient import TestClient
 from app.core import database
 from app.core.database import connect
 from app.core.rate_limit import login_limiter, register_limiter
+from app.api.admin import cluster_status
 from app.main import app
+
+
+def test_admin_cluster_status_includes_shard_placements_when_citus_is_enabled():
+    with connect() as conn:
+        if not database.is_citus_enabled(conn):
+            pytest.skip('Citus is not enabled for this test database.')
+        payload = cluster_status(conn)
+
+    assert payload['mode'] == 'citus_distributed'
+    assert payload['citus_installed'] is True
+    assert isinstance(payload['shard_placements'], list)
+    if payload['shard_placements']:
+        assert {'table_name', 'nodename', 'nodeport', 'shards'} <= payload['shard_placements'][0].keys()
 
 
 def _sample_csv() -> bytes:

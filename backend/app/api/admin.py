@@ -94,13 +94,14 @@ def cluster_status(conn=Depends(connection)):
     """)
     shard_placements = rows(conn, """
         SELECT s.logicalrelid::text AS table_name,
-               p.nodename,
-               p.nodeport,
+               n.nodename,
+               n.nodeport,
                count(*) AS shards
         FROM pg_dist_shard s
         JOIN pg_dist_placement p ON p.shardid = s.shardid
-        GROUP BY s.logicalrelid::text, p.nodename, p.nodeport
-        ORDER BY s.logicalrelid::text, p.nodename
+        JOIN pg_dist_node n ON n.groupid = p.groupid
+        GROUP BY s.logicalrelid::text, n.nodename, n.nodeport
+        ORDER BY s.logicalrelid::text, n.nodename
     """)
     return {
         "mode": "citus_distributed",

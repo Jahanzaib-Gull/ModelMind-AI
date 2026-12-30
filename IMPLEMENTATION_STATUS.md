@@ -290,7 +290,6 @@ test_regression_search_with_cv                          PASSED
 test_search_cooperative_cancellation                    PASSED
 test_local_storage_lifecycle                            PASSED
 test_local_storage_blocks_path_traversal                PASSED  ← FIXED
-test_s3_storage_requires_bucket                          PASSED
 test_rate_limiter_blocks_excess_requests                PASSED
 test_structured_formatter_redacts_secrets               PASSED
 test_health_and_algorithms                              PASSED
@@ -304,7 +303,7 @@ test_auth_job_lifecycle_predict_export_delete           PASSED
 - Search strategies (agent, grid, random)
 - Cross-validation
 - Cooperative cancellation
-- Storage backend (local + S3-compatible)
+- Local filesystem storage
 - Rate limiting
 - Logging (secret redaction)
 - Authentication
@@ -504,14 +503,12 @@ useEffect(() => {
 - ✅ Environment variable configuration for all services
 - ✅ Docker Compose for local/dev
 - ✅ Connection pooling (ready for pgbouncer in production)
-- ✅ S3-compatible storage implementation in `storage.py`
 - ✅ Logging with request IDs (ready for Datadog/CloudWatch)
 
 **What is needed** (AWS example):
 - EC2 instance for FastAPI backend
 - RDS PostgreSQL or EC2-hosted Citus coordinator
 - Separate EC2 instances for Citus workers (or managed Citus Cloud)
-- S3 bucket for model artifacts
 - Vercel/Netlify for Next.js frontend
 - Redis for distributed job queue (optional, replaces embedded threads)
 

@@ -6,7 +6,7 @@ from fastapi import HTTPException
 
 from app.core.logging_config import StructuredFormatter
 from app.core.rate_limit import SlidingWindowRateLimiter
-from app.services.storage import LocalStorageBackend, S3StorageBackend
+from app.services.storage import LocalStorageBackend
 
 
 def test_local_storage_lifecycle(tmp_path):
@@ -26,11 +26,6 @@ def test_local_storage_blocks_path_traversal(tmp_path):
         store.resolve_path('models', '../secret.txt')
     with pytest.raises(ValueError):
         store.resolve_path('invalid_category', 'a.bin')
-
-
-def test_s3_storage_requires_bucket():
-    with pytest.raises(ValueError, match='AWS_S3_BUCKET'):
-        S3StorageBackend('')
 
 
 def test_rate_limiter_blocks_excess_requests():

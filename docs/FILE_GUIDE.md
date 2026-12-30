@@ -28,8 +28,8 @@ This document explains every project-level source, configuration, migration, tes
 | `backend/Dockerfile` | Production Python 3.12 container for both FastAPI and the standalone worker. |
 | `backend/.dockerignore` | Excludes virtual environments, caches, tests, and local artifacts from Docker build context. |
 | `backend/.env` | Local PostgreSQL, OAuth, storage, worker, and CORS configuration. It is secret/local content and must not be committed. |
-| `backend/.env.example` | Safe environment-variable template for local PostgreSQL, Google OAuth, object storage, and worker settings. |
-| `backend/requirements.txt` | Python dependencies: FastAPI, Uvicorn, pandas, scikit-learn, psycopg, reporting, logging, system metrics, and boto3. |
+| `backend/.env.example` | Safe environment-variable template for local PostgreSQL, Google OAuth, local artifact storage, and worker settings. |
+| `backend/requirements.txt` | Python dependencies: FastAPI, Uvicorn, pandas, scikit-learn, psycopg, reporting, logging, and system metrics. |
 | `backend/app/main.py` | Creates the FastAPI application, runs startup initialization, configures CORS and request middleware, adds security headers, and registers routers. |
 | `backend/app/schemas.py` | Pydantic models for search options and task literals, including bounds for trials, seconds, patience, cost weight, and CV folds. |
 
@@ -71,7 +71,7 @@ This document explains every project-level source, configuration, migration, tes
 | `backend/app/services/models.py` | Classification/regression estimator catalog, hyperparameter configurations, preprocessing pipeline, and fitted estimator construction. |
 | `backend/app/services/search.py` | Agent/grid/random search, train/validation/test split, metrics, cross-validation, utility calculation, trial ranking, cancellation, feature importance, and final report generation. |
 | `backend/app/services/jobs.py` | PostgreSQL-backed job claiming, execution, trial updates, cancellation, retries, heartbeat recovery, status payloads, and embedded worker spawning. |
-| `backend/app/services/storage.py` | Local filesystem storage plus S3/MinIO-compatible object storage for datasets, models, and exports, with path-traversal protection. |
+| `backend/app/services/storage.py` | Local filesystem storage for datasets, models, and exports, with path-traversal protection. |
 | `backend/app/services/reporting.py` | Report/PDF/ZIP export generation and export package metadata. |
 
 ### Backend Executables
@@ -90,7 +90,7 @@ This document explains every project-level source, configuration, migration, tes
 |---|---|
 | `backend/tests/test_api_and_db.py` | Auth, health, algorithms, background job lifecycle, prediction, export, and deletion integration tests. |
 | `backend/tests/test_ml_pipeline.py` | CSV validation, catalog, search strategies, cross-validation, cancellation, and ML behavior tests. |
-| `backend/tests/test_storage_and_security.py` | Storage lifecycle, traversal protection, S3 configuration, rate limiting, and secret-redaction tests. |
+| `backend/tests/test_storage_and_security.py` | Local storage lifecycle, traversal protection, rate limiting, and secret-redaction tests. |
 
 ### Runtime Data
 
